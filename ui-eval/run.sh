@@ -35,27 +35,73 @@ if [[ -f "${SCRIPT_DIR}/.env" ]]; then
 fi
 URL="http://localhost:${PORT}/"
 
-# 4. Check if calibration state exists or if --recalibrate / -r was passed
+# 4. Parse flags (--recalibrate/-r, --kill/-k)
 RECALIBRATE=false
-if [[ "$1" == "--recalibrate" || "$1" == "-r" ]]; then
-  RECALIBRATE=true
-fi
+KILL_EXISTING=false
+for arg in "$@"; do
+  case "$arg" in
+    --recalibrate|-r) RECALIBRATE=true ;;
+    --kill|-k) KILL_EXISTING=true ;;
+    *)
+      echo "[ERROR] Unknown flag: $arg (supported: --recalibrate|-r, --kill|-k)" >&2
+      exit 1
+      ;;
+  esac
+done
 
-STATE_PARQUET="${SCRIPT_DIR}/state/calibrated_cases.parquet"
-STATE_METRICS="${SCRIPT_DIR}/state/metrics.json"
-
-if [[ "${RECALIBRATE}" == "true" || ! -f "${STATE_PARQUET}" || ! -f "${STATE_METRICS}" ]]; then
-  echo "[INFO] Building calibration state (Temperature Scaling, OOD Threshold, 6-Twins Index)..."
+if [[ "${RECALIBRATE}" == "true" ]]; then
+  echo "[INFO] Running core calibration into active ML run export/..."
   $PYTHON "${SCRIPT_DIR}/calibrate.py"
   echo "[INFO] Calibration state successfully built."
 fi
 
-# 5. Free port if occupied
-OCCUPYING_PID=$(lsof -ti :${PORT} 2>/dev/null || true)
-if [[ -n "${OCCUPYING_PID}" ]]; then
-  echo "[WARN] Port ${PORT} occupied by PID ${OCCUPYING_PID}. Terminating..."
-  kill -9 ${OCCUPYING_PID} 2>/dev/null || true
-  sleep 0.5
+# 5. Safely check port conflicts via LISTEN socket & own PID file
+STATE_DIR="${SCRIPT_DIR}/state"
+PID_FILE="${STATE_DIR}/server.pid"
+mkdir -p "${STATE_DIR}"
+
+OCCUPYING_PIDS=$(lsof -tiTCP:${PORT} -sTCP:LISTEN 2>/dev/null || true)
+if [[ -n "${OCCUPYING_PIDS}" ]]; then
+  OWN_PID=""
+  if [[ -f "${PID_FILE}" ]]; then
+    OWN_PID=$(cat "${PID_FILE}" 2>/dev/null || true)
+  fi
+
+  IS_OWN_PROCESS=false
+  for pid in ${OCCUPYING_PIDS}; do
+    if [[ -n "${OWN_PID}" && "${pid}" == "${OWN_PID}" ]]; then
+      IS_OWN_PROCESS=true
+    fi
+  done
+
+  if [[ "${IS_OWN_PROCESS}" == "true" || "${KILL_EXISTING}" == "true" ]]; then
+    for pid in ${OCCUPYING_PIDS}; do
+      PROC_CMD=$(ps -p "${pid}" -o args= 2>/dev/null || echo "")
+      if [[ "${IS_OWN_PROCESS}" == "true" || "${PROC_CMD}" == *"${SCRIPT_DIR}/server.py"* ]]; then
+        echo "[INFO] Stopping previous COLESION-AI ui-eval server on port ${PORT} (PID ${pid})..."
+        kill "${pid}" 2>/dev/null || true
+        for _ in 1 2 3 4 5; do
+          kill -0 "${pid}" 2>/dev/null || break
+          sleep 0.2
+        done
+        if kill -0 "${pid}" 2>/dev/null; then
+          kill -9 "${pid}" 2>/dev/null || true
+        fi
+      else
+        echo "[ERROR] Port ${PORT} is used by a non-COLESION process (PID ${pid}: ${PROC_CMD})." >&2
+        echo "        Refusing to terminate foreign process. Change PORT in ui-eval/.env or stop it manually." >&2
+        exit 1
+      fi
+    done
+    rm -f "${PID_FILE}"
+  else
+    echo "[ERROR] Port ${PORT} is already in use by PID(s): ${OCCUPYING_PIDS}" >&2
+    for pid in ${OCCUPYING_PIDS}; do
+      echo "        PID ${pid}: $(ps -p "${pid}" -o args= 2>/dev/null || echo unknown)" >&2
+    done
+    echo "        Use '--kill' (-k) to restart an existing ui-eval server, or change PORT in ui-eval/.env." >&2
+    exit 1
+  fi
 fi
 
 # 6. Open browser on macOS / Linux
@@ -68,4 +114,5 @@ fi
 echo "[INFO] Starting COLESION-AI Formative Evaluation Workplace on ${URL}..."
 echo "[INFO] Using Python: ${PYTHON}"
 cd "${SCRIPT_DIR}"
+echo "$$" > "${PID_FILE}"
 exec $PYTHON "${SCRIPT_DIR}/server.py"

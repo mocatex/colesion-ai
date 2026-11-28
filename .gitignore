@@ -31,4 +31,4 @@ ui-eval/results/*.json
 # Logs & Agent Skills
 *.log
 skills/
-
+.claude/

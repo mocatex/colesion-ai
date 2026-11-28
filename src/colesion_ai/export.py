@@ -21,6 +21,7 @@ from PIL import Image
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
+from colesion_ai.calibrate import calibrate
 from colesion_ai.core.runtime import resolve_device
 from colesion_ai.data.dataset import CLASSES, ImageDataset, image_transform, load_items
 from colesion_ai.data.embeddings import load_embeddings
@@ -49,6 +50,7 @@ def export(run_dir: Path) -> Path:
     )
     table.write_parquet(out / "classifier_outputs.parquet")
     log.info("wrote %s (%d rows)", out / "classifier_outputs.parquet", table.height)
+    calibrate(run_dir, Path(cfg.env.data_root))
     return out
 
 

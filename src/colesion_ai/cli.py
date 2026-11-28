@@ -1,4 +1,4 @@
-"""colesion embed | train | sweep | evaluate | export | report | data-check (see "Usage" in the README)"""
+"""colesion embed | train | sweep | evaluate | export | calibrate | report | data-check (see "Usage" in the README)"""
 
 import argparse
 import logging
@@ -62,6 +62,13 @@ def cmd_export(args) -> int:
     return 0
 
 
+def cmd_calibrate(args) -> int:
+    from colesion_ai.calibrate import calibrate
+
+    calibrate(args.run, data_build_dir=args.data_root, out_dir=args.out)
+    return 0
+
+
 def cmd_report(args) -> int:
     from colesion_ai.report import report
 
@@ -104,6 +111,14 @@ def main() -> None:
     export = commands.add_parser("export", help="logits, embeddings and heatmaps for the dashboard")
     export.add_argument("run", type=Path, help="run folder, e.g. runs/clf-frozen-dinov2/<folder>")
     export.set_defaults(func=cmd_export)
+
+    cal = commands.add_parser(
+        "calibrate", help="temperature scaling, OOD tau_95, slices, and twin index for UIs"
+    )
+    cal.add_argument("run", type=Path, help="run folder, e.g. runs/clf-finetune-dinov2/<folder>")
+    cal.add_argument("--data-root", type=Path, default=None, help="override dataset build dir")
+    cal.add_argument("--out", type=Path, default=None, help="output dir (default: <run>/export)")
+    cal.set_defaults(func=cmd_calibrate)
 
     report = commands.add_parser("report", help="compare runs: one table (+ csv and plot)")
     report.add_argument("paths", nargs="*", type=Path, default=[Path("runs")])

@@ -227,7 +227,6 @@
               <span class="twins-cases-count">3 Reference Cases</span>
             </div>
             <div class="twins-meta-right">
-              <span class="twins-selected-badge hidden" id="leftTwinsSelectedBadge">SELECTED</span>
               <button class="twins-close-btn" id="btnCloseTwinsLeft" title="Close Twins (Key W)">&times;</button>
             </div>
           </div>
@@ -266,7 +265,7 @@
           </button>
           
           <div class="hud-slider-track-wrap">
-            <span class="slider-hint">Grad-CAM++ [Q/E]:</span>
+            <span class="slider-hint">Grad-CAM [Q/E]:</span>
             <input type="range" id="heatmapOpacity" min="0" max="100" value="0" step="1" class="hud-range-slider" title="Fine adjust with mouse">
             <span id="opacityVal" class="slider-pct-badge">0%</span>
           </div>
@@ -372,15 +371,15 @@
             <div class="slice-grid-table">
               <div class="slice-grid-row">
                 <span class="slice-k">Site:</span>
-                <span id="sliceSiteVal" class="slice-v">Lower Extremity</span>
+                <span id="sliceSiteVal" class="slice-v">--</span>
               </div>
               <div class="slice-grid-row">
                 <span class="slice-k">AI Sensitivity:</span>
-                <span class="slice-v drop">63% <span class="slice-badge">-19%</span></span>
+                <span id="sliceSensVal" class="slice-v drop">--%</span>
               </div>
               <div class="slice-grid-row">
                 <span class="slice-k">Baseline:</span>
-                <span class="slice-v">82%</span>
+                <span id="sliceBaselineVal" class="slice-v">--%</span>
               </div>
             </div>
           </div>
@@ -434,7 +433,6 @@
               <span class="twins-cases-count">3 Reference Cases</span>
             </div>
             <div class="twins-meta-right">
-              <span class="twins-selected-badge hidden" id="rightTwinsSelectedBadge">SELECTED</span>
               <button class="twins-close-btn" id="btnCloseTwinsRight" title="Close Twins (Key W)">&times;</button>
             </div>
           </div>

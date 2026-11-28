@@ -12,7 +12,11 @@
   <header class="hud-top-bar">
     <div class="hud-brand" id="hudBrandContainer" title="Co-Learning Clinical Evaluation">
       <div class="hud-accuracy-badge">
-        <span class="hud-accuracy-text" id="topMlAccuracyDisplay">ML Accuracy 77.8%</span>
+        <span class="hud-accuracy-text" id="topMlAccuracyDisplay" title="Balanced accuracy on the validation split (mean per-class recall)">ML Balanced Accuracy --%</span>
+      </div>
+      <div class="save-status-badge" id="saveStatusBadge" title="Incremental Auto-Save Status">
+        <span class="save-status-dot"></span>
+        <span id="saveStatusText">Auto-Save Ready</span>
       </div>
     </div>
 
@@ -25,7 +29,7 @@
 
     <!-- 4-STAGE PIPELINE INDICATOR (EXACTLY ONCE IN TOP-RIGHT) -->
     <div class="hud-top-actions">
-      <div class="stage-pipeline" title="Current Decision Stage">
+      <div class="stage-pipeline" id="stagePipeline" title="Current Decision Stage">
         <span class="stage-step-pill pill-0 active" id="pillStage0">0: Solo</span>
         <span class="stage-step-pill pill-1" id="pillStage1">1: AI Reveal</span>
         <span class="stage-step-pill pill-2" id="pillStage2">2: Deliberate</span>
@@ -38,11 +42,11 @@
   <div class="stage-guidance-banner" id="stageGuidanceBanner">
     <div class="stage-guidance-left">
       <span class="stage-instruction-text" id="stageGuidanceText">
-        Inspect specimen &amp; metadata. Enter your unassisted initial diagnosis using keys [1]–[7].
+        Examine specimen &amp; metadata. Select your unassisted initial diagnosis with [1]–[7], then press [ENTER] to confirm.
       </span>
     </div>
     <div class="stage-guidance-right">
-      <span class="stage-hotkey-hint" id="stageHotkeyHint">Keys: [1]–[7] Initial Diagnosis</span>
+      <span class="stage-hotkey-hint" id="stageHotkeyHint">[1]–[7] Select | [ENTER] Confirm</span>
     </div>
   </div>
 
@@ -150,6 +154,16 @@
             </div>
           </button>
 
+          <!-- 8: Inconclusive / Biopsy (OOD only) -->
+          <button class="diag-btn neutral-btn ood-gated-btn" data-key="8" data-class="inconclusive" id="btnDiagInconclusive" disabled title="Only selectable when an Out-of-Distribution (OOD) warning is active">
+            <div class="diag-btn-content">
+              <div class="diag-left-info">
+                <span class="diag-num"><span class="hud-kbd">8</span></span>
+                <span class="diag-label">Inconclusive / Biopsy</span>
+              </div>
+              <span class="diag-ood-tag" id="oodOnlyTag">OOD ONLY</span>
+            </div>
+          </button>
 
         </div>
 
@@ -174,9 +188,12 @@
         <!-- CLOSE RIVALRY ALERT CHIP -->
         <div id="aiStatusCard" class="hud-ai-status-card hidden">
           <div class="ai-rival-callout">
-            <span class="ai-status-alert-label">Close rivalry (&Delta; &lt; 20%)</span>
+            <div class="ai-status-alert-text">
+              <span class="ai-status-alert-label">Close Rivalry</span>
+              <span class="ai-status-alert-sub">Margin &Delta; &lt; 20%</span>
+            </div>
             <button id="btnCompareRival" class="hud-rival-chip" title="Compare Precedent Twins (Key W)">
-              Inspect Twins &rarr; <span class="hud-kbd">W</span>
+              Inspect Twins <span class="hud-kbd">W</span>
             </button>
           </div>
         </div>
@@ -194,12 +211,20 @@
                 <td class="keymap-td">Diagnosis</td>
               </tr>
               <tr>
+                <th class="keymap-th"><span class="hud-kbd">8</span></th>
+                <td class="keymap-td">Biopsy (OOD only)</td>
+              </tr>
+              <tr>
                 <th class="keymap-th"><span class="hud-kbd">W</span></th>
                 <td class="keymap-td">Twins (Hold/Toggle)</td>
               </tr>
               <tr>
                 <th class="keymap-th"><span class="hud-kbd">Q</span> / <span class="hud-kbd">E</span></th>
                 <td class="keymap-td">Heatmap (&plusmn;20%)</td>
+              </tr>
+              <tr>
+                <th class="keymap-th"><span class="hud-kbd">A</span> / <span class="hud-kbd">D</span></th>
+                <td class="keymap-td">Prev / Max Case</td>
               </tr>
               <tr>
                 <th class="keymap-th"><span class="hud-kbd enter-kbd">ENTER</span></th>
@@ -216,15 +241,14 @@
           <div class="twins-header-meta-row">
             <div class="twins-meta-left">
               <span class="twins-type-pill top-match" id="leftTwinsTypePill">Top AI Match</span>
-              <span class="twins-cases-count">3 Confirmed Twins</span>
+              <span class="twins-cases-count" id="leftTwinsCasesCount">3 Confirmed Twins</span>
             </div>
             <div class="twins-meta-right">
-              <span class="twins-selected-badge hidden" id="leftTwinsSelectedBadge">SELECTED</span>
               <button class="twins-close-btn" id="btnCloseTwinsLeft" title="Close Twins (Key W)">&times;</button>
             </div>
           </div>
           <div class="twins-header-dx-row" id="leftTwinsDxRow">
-            <span class="diag-num"><span class="hud-kbd" id="leftTwinsKey">1</span></span>
+            <span class="diag-num" id="leftTwinsKeyWrap"><span class="hud-kbd" id="leftTwinsKey">1</span></span>
             <span class="twins-dx-label" id="leftTwinsLabel">Melanoma</span>
           </div>
         </div>
@@ -238,11 +262,6 @@
         <div class="hud-viewport-stage" id="viewportStage">
           <img id="baseImage" class="stage-img base-layer" src="" alt="Clinical Specimen">
           <img id="heatmapImage" class="stage-img heatmap-layer" src="" alt="Grad-CAM Saliency Heatmap">
-          
-          <div class="stage-scale-bar">
-            <span class="scale-bar-line"></span>
-            <span class="scale-bar-text">1.0 mm</span>
-          </div>
         </div>
 
         <!-- HEATMAP SLIDER HUD (ACTIVE IN STAGES 1, 2, 3) -->
@@ -251,8 +270,8 @@
             <span class="hud-kbd">Q</span> -20%
           </button>
           
-          <div class="hud-slider-track-wrap">
-            <span class="slider-hint">Grad-CAM++ [Q/E]:</span>
+          <div class="hud-slider-track-wrap" id="heatmapSliderWrap">
+            <span class="slider-hint">Grad-CAM [Q/E]:</span>
             <input type="range" id="heatmapOpacity" min="0" max="100" value="0" step="5" class="hud-range-slider" title="Adjust heatmap opacity">
             <span id="opacityVal" class="slider-pct-badge">0%</span>
           </div>
@@ -349,9 +368,9 @@
                 <span class="slice-k">Location:</span>
                 <span id="sliceSiteVal" class="slice-v">Lower Extremity</span>
               </div>
-              <div class="slice-grid-row">
+              <div class="slice-grid-row slice-note-row">
                 <span class="slice-k">Note:</span>
-                <span id="sliceNoteVal" class="slice-v drop">Reduced Historical Sensitivity (58%)</span>
+                <span id="sliceNoteVal" class="slice-note-text">Reduced model accuracy at this site</span>
               </div>
             </div>
           </div>
@@ -364,8 +383,12 @@
             </div>
             <div class="slice-grid-table">
               <div class="slice-grid-row">
-                <span class="slice-k">Status:</span>
-                <span class="slice-v drop">Epistemic Uncertainty // No Forecast</span>
+                <span class="slice-k">Forecast:</span>
+                <span class="slice-v drop">Refused (Blocked)</span>
+              </div>
+              <div class="slice-grid-row slice-note-row ood-note-row">
+                <span class="slice-k">Note:</span>
+                <span class="ood-note-text">Out-of-Distribution (unfamiliar image): this case lies outside what the model knows from training, so it refuses to guess. Inspect Grad-CAM &amp; nearest twins, then commit [1]&ndash;[7] or choose [8] Inconclusive / Biopsy.</span>
               </div>
             </div>
           </div>
@@ -383,7 +406,7 @@
             <div class="signoff-selection-box">
               <span class="selection-caption">Working Diagnosis:</span>
               <div id="selectedDiagBadge" class="selected-diag-badge empty">
-                Select diagnosis (Keys 1-7)
+                Select initial diagnosis (Keys 1-7)
               </div>
             </div>
 
@@ -393,8 +416,8 @@
             </button>
           </div>
 
-          <!-- STAGE 3 LOCKED CONFIRMATION & ADVANCE (NO ATTRIBUTION QUESTIONS) -->
-          <div id="stage3AttrSection" class="stage3-attr-section hidden">
+          <!-- STAGE 3 LOCKED CONFIRMATION & ADVANCE -->
+          <div id="stage3LockedSection" class="stage3-locked-section hidden">
             <div class="stage3-locked-status">
               <span class="locked-dot"></span> Decision Locked: <strong id="lockedDiagName">--</strong>
             </div>
@@ -412,15 +435,14 @@
           <div class="twins-header-meta-row">
             <div class="twins-meta-left">
               <span class="twins-type-pill rival-match" id="rightTwinsTypePill">Rival AI Match</span>
-              <span class="twins-cases-count">3 Confirmed Twins</span>
+              <span class="twins-cases-count" id="rightTwinsCasesCount">3 Confirmed Twins</span>
             </div>
             <div class="twins-meta-right">
-              <span class="twins-selected-badge hidden" id="rightTwinsSelectedBadge">SELECTED</span>
               <button class="twins-close-btn" id="btnCloseTwinsRight" title="Close Twins (Key W)">&times;</button>
             </div>
           </div>
           <div class="twins-header-dx-row" id="rightTwinsDxRow">
-            <span class="diag-num"><span class="hud-kbd" id="rightTwinsKey">2</span></span>
+            <span class="diag-num" id="rightTwinsKeyWrap"><span class="hud-kbd" id="rightTwinsKey">2</span></span>
             <span class="twins-dx-label" id="rightTwinsLabel">Melanocytic Nevus</span>
           </div>
         </div>
@@ -433,39 +455,118 @@
        MODALS: WELCOME, TUTORIAL DEBRIEF, STUDY COMPLETE
        ========================================================================= -->
 
-  <!-- MODAL 1: STARTUP / PARTICIPANT REGISTRATION -->
+  <!-- MODAL 1: STARTUP / PARTICIPANT REGISTRATION & SYSTEM BRIEFING -->
   <div id="modalWelcome" class="study-modal-backdrop">
-    <div class="study-modal-window">
+    <div class="study-modal-window" style="max-width: 740px;">
       <div class="study-modal-header">
         <div class="study-modal-title">COLESION-AI // Formative Evaluation Study</div>
         <span class="study-phase-badge tutorial">Briefing</span>
       </div>
-      <div class="study-modal-body">
-        <p>
-          Welcome to the <strong>COLESION-AI Formative Evaluation Workplace</strong>. This study evaluates clinical decision support under a <em>Co-Learning Paradigm</em>.
+      <div class="study-modal-body" style="gap: 12px; padding: 18px 22px;">
+        <!-- RESUME UNFINISHED SESSION BANNER (Shown automatically if localStorage has an in-progress run) -->
+        <div id="resumeSessionBox" class="resume-session-box hidden">
+          <div class="resume-session-header">
+            <span class="resume-pill">UNFINISHED SESSION DETECTED</span>
+            <span id="resumeSessionTimestamp" class="resume-meta-time">--</span>
+          </div>
+          <div id="resumeSessionDetails" class="resume-session-details">
+            Participant: <strong>--</strong> &bull; Progress: <strong>--</strong>
+          </div>
+          <div id="resumeSaveHint" class="resume-save-hint">
+            Progress, case order, and telemetry can be restored seamlessly.
+          </div>
+          <div class="resume-session-actions">
+            <button id="btnResumeSession" class="study-btn-primary" style="background: #059669;">
+              Resume Session &rarr;
+            </button>
+            <button id="btnDiscardResume" class="study-btn-secondary">
+              Discard &amp; Start New Run
+            </button>
+          </div>
+        </div>
+
+        <p style="font-size: 12.5px; margin: 0;">
+          Welcome to the <strong>COLESION-AI Formative Evaluation Workplace</strong>. You will diagnose 24 dermoscopy cases in collaboration with an AI assistant under a <em>Co-Learning Paradigm</em>.
         </p>
 
-        <div class="debrief-lesson-box">
-          <strong>Known Model Baseline:</strong> The AI model exhibits a known baseline accuracy of approx. <strong>75–80% Balanced Accuracy</strong> (it makes incorrect suggestions in ~20–25% of cases). Use the multimodal evidence to verify AI suggestions.
+        <!-- AI CAPABILITIES & LIMITS -->
+        <div class="briefing-grid">
+          <div class="briefing-card">
+            <div class="briefing-card-title">What the AI Provides</div>
+            <ul class="briefing-list">
+              <li><strong>7-Class Probabilities:</strong> Calibrated scores across HAM10000 categories (<span class="hud-kbd">1</span>–<span class="hud-kbd">7</span>).</li>
+              <li><strong>Grad-CAM Saliency (<span class="hud-kbd">Q</span>/<span class="hud-kbd">E</span>):</strong> Highlights image regions driving the AI forecast.</li>
+              <li><strong>Precedent Twins (<span class="hud-kbd">W</span>):</strong> Biopsy-confirmed visual matches (Top AI vs. Rival, or Nearest Neighbors on OOD).</li>
+            </ul>
+          </div>
+          <div class="briefing-card warning-card">
+            <div class="briefing-card-title">AI Limits &amp; Safety Gates</div>
+            <div id="welcomeBaselineBox" class="briefing-limit-text">
+              Loading balanced validation accuracy of the active model...
+            </div>
+            <ul class="briefing-list" id="welcomeLimitsList" style="margin-top: 6px;">
+              <li><strong>Close Rivalry (&Delta; &lt; 20%):</strong> Yellow alert when top 2 classes are close.</li>
+              <li><strong>Subgroup Warnings:</strong> Flags anatomical sites with lower model accuracy.</li>
+              <li><strong>OOD (Out-of-Distribution):</strong> The model does not recognize the image (outside what it learned in training), refuses to guess, and unlocks <span class="hud-kbd">8</span> (Biopsy).</li>
+            </ul>
+          </div>
         </div>
 
-        <div>
-          <label for="inputParticipantId" style="font-size: 11px; font-weight: 700; color: #94a3b8; text-transform: uppercase;">
-            Participant Name / Identifier:
-          </label>
-          <input type="text" id="inputParticipantId" class="study-input" placeholder="e.g. Dr_Muster_01" style="margin-top: 6px;" autofocus />
+        <!-- 4-STAGE PROCESS STRIP -->
+        <div class="briefing-process-box">
+          <div class="briefing-card-title" style="margin-bottom: 6px;">4-Stage Decision Process (Per Case)</div>
+          <div class="briefing-stages-strip">
+            <div class="briefing-stage-step">
+              <span class="stage-step-pill active pill-0">0: Solo</span>
+              <span>Judge image &amp; metadata unassisted (<span class="hud-kbd">1</span>–<span class="hud-kbd">7</span>, confirm <span class="hud-kbd enter-kbd">ENTER</span>)</span>
+            </div>
+            <div class="briefing-stage-step">
+              <span class="stage-step-pill active pill-1">1: AI Reveal</span>
+              <span>AI forecast, Grad-CAM &amp; Twins unlock</span>
+            </div>
+            <div class="briefing-stage-step">
+              <span class="stage-step-pill active pill-2">2: Deliberate</span>
+              <span>Verify evidence; keep or revise choice</span>
+            </div>
+            <div class="briefing-stage-step">
+              <span class="stage-step-pill active pill-3">3: Lock</span>
+              <span>Press <span class="hud-kbd enter-kbd">ENTER</span> to lock &amp; auto-save</span>
+            </div>
+          </div>
         </div>
 
-        <div style="background: rgba(15, 23, 42, 0.6); padding: 12px; border-radius: 6px; border: 1px solid #334155;">
-          <h4 style="font-size: 11px; color: #38bdf8; text-transform: uppercase; margin-bottom: 6px;">Evaluation Procedure</h4>
-          <ol style="padding-left: 20px; font-size: 12px; color: #cbd5e1; display: flex; flex-direction: column; gap: 4px;">
-            <li><strong>4 Tutorial Cases:</strong> Learn the 4 system states (ML correct, ML error, close rivalry, and OOD gate) with post-case explanations.</li>
-            <li><strong>24 Evaluation Study Cases:</strong> Evaluate real dermoscopy cases through 4 stages: Solo &rarr; AI Reveal &rarr; Deliberation &rarr; Sign-Off.</li>
-            <li><strong>Hotkeys:</strong> Keys <span class="hud-kbd">1</span>–<span class="hud-kbd">8</span> for diagnosis, <span class="hud-kbd">Q</span>/<span class="hud-kbd">E</span> for heatmap, Hold <span class="hud-kbd">W</span> for twins, <span class="hud-kbd enter-kbd">ENTER</span> to lock.</li>
-          </ol>
+        <!-- PARTICIPANT ID & SAVE LOCATION -->
+        <div class="welcome-setup-grid">
+          <div>
+            <label for="inputParticipantId" style="font-size: 11px; font-weight: 700; color: #94a3b8; text-transform: uppercase; display: block; margin-bottom: 5px;">
+              Participant Name / ID:
+            </label>
+            <input type="text" id="inputParticipantId" class="study-input" placeholder="e.g. Dr_Muster_01" autofocus />
+          </div>
+
+          <div class="save-location-box" id="saveLocationSection">
+            <div class="save-location-top">
+              <div>
+                <div class="save-location-label">Auto-Save (After Every Case)</div>
+                <div id="saveLocationStatus" class="save-location-status">
+                  Server backup in <code>ui-eval/results/</code>
+                </div>
+              </div>
+              <button type="button" id="btnChooseSaveLocation" class="study-btn-secondary">
+                Save File&hellip;
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="briefing-scope-note">
+          <strong>Tutorial (4 Cases):</strong> Introduces keyboard controls, guides you through Grad-CAM &amp; Twins on Case 1, and lets you practice all 4 AI states (correct, error, rivalry, OOD). Experienced users may skip directly to the <strong>24 randomized study cases</strong>.
         </div>
       </div>
-      <div class="study-modal-footer">
+      <div class="study-modal-footer" style="justify-content: space-between;">
+        <button id="btnSkipTutorial" class="study-btn-secondary" title="Skip onboarding tutorial and jump directly to the 24 study cases">
+          Skip Tutorial &rarr; Start Study (24 Cases)
+        </button>
         <button id="btnStartTutorial" class="study-btn-primary">
           Start Onboarding Tutorial (4 Cases) &rarr;
         </button>
@@ -473,38 +574,184 @@
     </div>
   </div>
 
-  <!-- MODAL 2: POST-TUTORIAL CASE DEBRIEF -->
-  <div id="modalTutorialDebrief" class="study-modal-backdrop hidden">
-    <div class="study-modal-window">
+  <!-- MODAL 1A: DEDICATED PARTICIPANT PROFILE PAGE (mandatory, shown after briefing, before tutorial/study) -->
+  <div id="modalProfile" class="study-modal-backdrop hidden">
+    <div class="study-modal-window" style="max-width: 640px;">
       <div class="study-modal-header">
-        <div class="study-modal-title" id="debriefModalTitle">Tutorial Case 1 of 4: Debrief</div>
-        <span class="study-phase-badge tutorial" id="debriefPhaseBadge">Tutorial Feedback</span>
+        <div class="study-modal-title">Participant Profile</div>
+        <span class="study-phase-badge tutorial">Step 2 of 2</span>
       </div>
-      <div class="study-modal-body">
+      <div class="study-modal-body" style="gap: 14px; padding: 18px 22px;">
+        <p style="font-size: 12.5px; margin: 0;">
+          Before we start, please tell us a little about your clinical background. These details are stored with your results and are required to interpret the study outcomes.
+        </p>
+        <div class="participant-profile-form">
+          <div>
+            <label for="inputProfileSpecialty" class="profile-label">Medical Specialty</label>
+            <input type="text" id="inputProfileSpecialty" class="study-input" placeholder="e.g. Dermatology, General practice" autocomplete="off" />
+          </div>
+          <div>
+            <label for="inputProfileSetting" class="profile-label">Work Setting</label>
+            <input type="text" id="inputProfileSetting" class="study-input" placeholder="e.g. University hospital, private practice" autocomplete="off" />
+          </div>
+          <div>
+            <label for="selectProfileBoard" class="profile-label">Board Certification (Facharzt)</label>
+            <select id="selectProfileBoard" class="study-input study-select">
+              <option value="">Please select&hellip;</option>
+              <option value="yes">Yes</option>
+              <option value="in_training">In training (resident)</option>
+              <option value="no">No</option>
+            </select>
+          </div>
+          <div>
+            <label for="inputProfileBoardSince" class="profile-label">Certified Since (Year)</label>
+            <input type="number" id="inputProfileBoardSince" class="study-input" placeholder="e.g. 2015" min="1950" max="2100" step="1" autocomplete="off" disabled />
+          </div>
+          <div>
+            <label for="inputProfileYears" class="profile-label">Years of Clinical Experience</label>
+            <input type="number" id="inputProfileYears" class="study-input" placeholder="e.g. 8" min="0" max="70" step="1" autocomplete="off" />
+          </div>
+          <div>
+            <label for="selectProfileDermoscopy" class="profile-label">Dermoscopy Use</label>
+            <select id="selectProfileDermoscopy" class="study-input study-select">
+              <option value="">Please select&hellip;</option>
+              <option value="daily">Daily</option>
+              <option value="weekly">Weekly</option>
+              <option value="monthly">Monthly</option>
+              <option value="rarely">Rarely</option>
+              <option value="never">Never</option>
+            </select>
+          </div>
+          <div class="profile-span-2">
+            <label for="inputProfileAi" class="profile-label">Prior Experience with Clinical AI Tools</label>
+            <input type="text" id="inputProfileAi" class="study-input" placeholder="e.g. None / tried a skin-check app / use an AI tool regularly" autocomplete="off" />
+          </div>
+        </div>
+        <div id="profileValidationMsg" class="profile-validation-msg hidden">Please complete all highlighted fields to continue.</div>
+      </div>
+      <div class="study-modal-footer" style="justify-content: space-between;">
+        <button id="btnProfileBack" class="study-btn-secondary">&larr; Back to Briefing</button>
+        <button id="btnProfileContinue" class="study-btn-primary">
+          Continue &rarr; <span class="hud-kbd enter-kbd">ENTER</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 1B: FIRST-MOMENT KEYBOARD CONTROLS INTRO (TUTORIAL CASE 1 START) -->
+  <div id="modalKeyboardIntro" class="study-modal-backdrop hidden" style="background: rgba(3, 7, 18, 0.72);">
+    <div class="study-modal-window" style="max-width: 600px;">
+      <div class="study-modal-header">
+        <div class="study-modal-title">Workplace Controls &amp; Hotkeys</div>
+        <span class="study-phase-badge tutorial">Tutorial Intro</span>
+      </div>
+      <div class="study-modal-body" style="gap: 12px; padding: 18px 22px;">
+        <p style="font-size: 12.5px; margin: 0;">
+          You can operate the entire workplace via keyboard (or mouse). Here are all controls before you inspect <strong>Tutorial Case 1</strong>:
+        </p>
+
+        <div class="keyboard-intro-grid">
+          <div class="kbd-intro-item">
+            <div class="kbd-intro-keys"><span class="hud-kbd">1</span>–<span class="hud-kbd">7</span></div>
+            <div class="kbd-intro-desc">
+              <strong>Select Diagnosis</strong>
+              <span>Select initial solo choice in Stage 0 (changeable until you confirm with ENTER) or revise in Stage 2.</span>
+            </div>
+          </div>
+          <div class="kbd-intro-item">
+            <div class="kbd-intro-keys"><span class="hud-kbd">8</span></div>
+            <div class="kbd-intro-desc">
+              <strong>Inconclusive / Biopsy</strong>
+              <span>Unlocked <em>only</em> on a red OOD warning (Out-of-Distribution: the model does not know the image because it lies outside its training data).</span>
+            </div>
+          </div>
+          <div class="kbd-intro-item">
+            <div class="kbd-intro-keys"><span class="hud-kbd">Q</span> <span class="hud-kbd">E</span></div>
+            <div class="kbd-intro-desc">
+              <strong>Grad-CAM Heatmap (&plusmn;20%)</strong>
+              <span>Fade AI saliency overlay down (<kbd>Q</kbd>) or up (<kbd>E</kbd>) in Stage 1+.</span>
+            </div>
+          </div>
+          <div class="kbd-intro-item">
+            <div class="kbd-intro-keys"><span class="hud-kbd">W</span></div>
+            <div class="kbd-intro-desc">
+              <strong>Precedent Twins</strong>
+              <span>Open/close confirmed visual comparison cases in Stage 1+.</span>
+            </div>
+          </div>
+          <div class="kbd-intro-item">
+            <div class="kbd-intro-keys"><span class="hud-kbd enter-kbd">ENTER</span></div>
+            <div class="kbd-intro-desc">
+              <strong>Lock &amp; Advance</strong>
+              <span>Lock your final decision (Stage 2 &rarr; 3), then advance to next case.</span>
+            </div>
+          </div>
+          <div class="kbd-intro-item">
+            <div class="kbd-intro-keys"><span class="hud-kbd">A</span> <span class="hud-kbd">D</span></div>
+            <div class="kbd-intro-desc">
+              <strong>Browse Cases</strong>
+              <span>Review earlier locked cases (<kbd>A</kbd>, read-only) or return forward (<kbd>D</kbd>).</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="debrief-lesson-box" style="font-size: 12px; padding: 10px 14px;">
+          <strong>Next:</strong> Case 1 starts in <strong>Stage 0 (Solo)</strong>. AI tools stay hidden until you enter <span class="hud-kbd">1</span>–<span class="hud-kbd">7</span>. Then onscreen popups will guide you through <strong>Grad-CAM</strong> and <strong>Precedent Twins</strong>.
+        </div>
+      </div>
+      <div class="study-modal-footer">
+        <button id="btnDismissKeyboardIntro" class="study-btn-primary">
+          Got it, Inspect Case 1 <span class="hud-kbd enter-kbd">ENTER</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ANCHORED ONSCREEN TUTORIAL COACHMARK (NON-BLOCKING) -->
+  <div id="tutorialCoachmark" class="tutorial-coachmark hidden" role="status" aria-live="polite">
+    <div id="coachmarkArrow" class="coachmark-arrow"></div>
+    <div class="coachmark-header">
+      <span id="coachmarkStepPill" class="coachmark-pill">TUTORIAL</span>
+      <button id="btnCloseCoachmark" class="coachmark-close" title="Dismiss tutorial hints">&times;</button>
+    </div>
+    <div id="coachmarkTitle" class="coachmark-title">--</div>
+    <div id="coachmarkBody" class="coachmark-body">--</div>
+    <div id="coachmarkStatus" class="coachmark-status hidden">--</div>
+    <div class="coachmark-footer">
+      <button id="btnSkipCoachmarks" class="coachmark-link-btn">Skip hints</button>
+      <button id="btnNextCoachmark" class="coachmark-next-btn hidden">Next &rarr;</button>
+    </div>
+  </div>
+
+  <!-- MODAL 2: POST-TUTORIAL CASE DEBRIEF (MINIMAL) -->
+  <div id="modalTutorialDebrief" class="study-modal-backdrop hidden">
+    <div class="study-modal-window" style="max-width: 540px;">
+      <div class="study-modal-header">
+        <div class="study-modal-title" id="debriefModalTitle">Tutorial Case 1/4</div>
+        <span class="study-phase-badge tutorial" id="debriefPhaseBadge">Takeaway</span>
+      </div>
+      <div class="study-modal-body" style="gap: 12px; padding: 18px 22px;">
         <div class="debrief-truth-box">
           <div class="debrief-truth-item">
-            <h4>True Histopathology (Ground Truth):</h4>
+            <h4>True Diagnosis</h4>
             <div class="val" id="debriefGroundTruth">--</div>
           </div>
           <div class="debrief-truth-item">
-            <h4>AI Model Suggestion:</h4>
+            <h4>AI Suggestion</h4>
             <div class="val" id="debriefAiSuggestion">--</div>
           </div>
+          <div class="debrief-truth-item">
+            <h4>Your Initial</h4>
+            <div class="val" id="debriefYourInitial" style="font-size: 13px;">--</div>
+          </div>
+          <div class="debrief-truth-item">
+            <h4>Your Final</h4>
+            <div class="val" id="debriefYourFinal" style="font-size: 13px;">--</div>
+          </div>
         </div>
 
-        <div class="debrief-lesson-box" id="debriefLessonText">
+        <div class="debrief-lesson-box" id="debriefLessonText" style="font-size: 12.5px; padding: 10px 14px;">
           --
-        </div>
-
-        <div style="background: rgba(15, 23, 42, 0.6); padding: 10px 14px; border-radius: 6px; border: 1px solid #334155; font-size: 12px;">
-          <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
-            <span style="color: #94a3b8;">Your Initial Diagnosis:</span>
-            <strong id="debriefYourInitial" style="color: #ffffff;">--</strong>
-          </div>
-          <div style="display: flex; justify-content: space-between;">
-            <span style="color: #94a3b8;">Your Final Sign-Off:</span>
-            <strong id="debriefYourFinal" style="color: #ffffff;">--</strong>
-          </div>
         </div>
       </div>
       <div class="study-modal-footer">
@@ -517,7 +764,7 @@
 
   <!-- MODAL 3: STUDY COMPLETE & SUMMARY KPI DASHBOARD -->
   <div id="modalStudyComplete" class="study-modal-backdrop hidden">
-    <div class="study-modal-window" style="max-width: 720px;">
+    <div class="study-modal-window" style="max-width: 760px;">
       <div class="study-modal-header">
         <div class="study-modal-title">COLESION-AI // Evaluation Study Completed!</div>
         <span class="study-phase-badge study">Study Finalized</span>
@@ -529,39 +776,57 @@
 
         <div class="summary-kpi-grid">
           <div class="kpi-card">
-            <div class="kpi-title">Initial Solo Accuracy</div>
+            <div class="kpi-title">Initial Solo Accuracy (ID)</div>
             <div class="kpi-number" id="kpiInitialAcc">--%</div>
-            <div class="kpi-sub">Stage 0 unassisted baseline</div>
+            <div class="kpi-sub">Stage 0 unassisted baseline (P<sub>H</sub>)</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-title">Final Team Accuracy</div>
+            <div class="kpi-title">Final Team Accuracy (ID)</div>
             <div class="kpi-number" id="kpiFinalAcc" style="color: #34d399;">--%</div>
-            <div class="kpi-sub">Human-AI collaborative result</div>
+            <div class="kpi-sub">Collaborative result (P<sub>Team</sub>)</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-title">Diagnostic Gain (&Delta; Acc)</div>
-            <div class="kpi-number" id="kpiGainAcc">--%</div>
-            <div class="kpi-sub">Accuracy delta after AI reveal</div>
+            <div class="kpi-title">Standalone AI Accuracy (ID)</div>
+            <div class="kpi-number" id="kpiAiAcc">--%</div>
+            <div class="kpi-sub" id="kpiCtpSub">CTP &Delta;P: --</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-title">Synergy Ratio (SR)</div>
             <div class="kpi-number" id="kpiSynergyRatio">--</div>
-            <div class="kpi-sub">&gt; 1.0 indicates true synergy</div>
+            <div class="kpi-sub">&gt; 1.0 indicates true synergy (ID)</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-title">Diagnostic Gain (vs. Solo)</div>
+            <div class="kpi-number" id="kpiGainAcc">--%</div>
+            <div class="kpi-sub">Team minus Stage 0 baseline</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-title">Decision Shifts</div>
             <div class="kpi-number" id="kpiDecisionShifts">--</div>
-            <div class="kpi-sub">Revisions during deliberation</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-title">Appropriate Reliance</div>
-            <div class="kpi-number" id="kpiAppropriateReliance">--%</div>
-            <div class="kpi-sub">Trust correct / override error</div>
+            <div class="kpi-sub">Revisions across 24 study cases</div>
           </div>
         </div>
 
-        <div class="debrief-lesson-box" id="kpiSummaryNarrative">
-          Telemetry data has been transmitted and safely saved to the local server storage.
+        <!-- 4x2 TWO-STAGE DECISION TRANSITION MATRIX (ID CASES) -->
+        <div class="transition-matrix-card">
+          <div class="transition-matrix-header">
+            <span class="kpi-title" id="transitionMatrixTitle" style="color: #e2e8f0; font-weight: 700;">Two-Stage Decision Transition Matrix (22 ID Cases)</span>
+            <span class="kpi-sub">Grouped by User (A<sub>H</sub>) &amp; Model (A<sub>ML</sub>) correctness vs. Final (y<sub>final</sub> = y*)</span>
+          </div>
+          <table class="transition-matrix-table">
+            <thead>
+              <tr>
+                <th>User &amp; Model</th>
+                <th>Final = Correct (&check;)</th>
+                <th>Final = Incorrect (&times;)</th>
+                <th>Total</th>
+                <th>Success Rate</th>
+              </tr>
+            </thead>
+            <tbody id="kpiTransitionMatrixBody">
+              <tr><td colspan="5" style="text-align:center;color:#64748b;">--</td></tr>
+            </tbody>
+          </table>
         </div>
       </div>
       <div class="study-modal-footer">

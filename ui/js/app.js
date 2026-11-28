@@ -57,6 +57,16 @@ const PROJECTION_COORDS = {
     back:  null,
     side:  { x: 50, y: 78, visible: true }
   },
+  "head and neck": {
+    front: { x: 50, y: 9, visible: true },
+    back:  { x: 50, y: 9, visible: true },
+    side:  { x: 49, y: 9, visible: true }
+  },
+  "head / neck": {
+    front: { x: 50, y: 9, visible: true },
+    back:  { x: 50, y: 9, visible: true },
+    side:  { x: 49, y: 9, visible: true }
+  },
   "face / scalp": {
     front: { x: 50, y: 9, visible: true },
     back:  null,
@@ -66,6 +76,16 @@ const PROJECTION_COORDS = {
     front: { x: 50, y: 9, visible: true },
     back:  null,
     side:  { x: 30, y: 9, visible: true }
+  },
+  "anogenital region": {
+    front: { x: 50, y: 49, visible: true },
+    back:  { x: 50, y: 49, visible: true },
+    side:  { x: 57, y: 49, visible: true }
+  },
+  "chest": {
+    front: { x: 50, y: 24, visible: true },
+    back:  null,
+    side:  { x: 35, y: 24, visible: true }
   },
   "trunk": {
     front: { x: 50, y: 28, visible: true },
@@ -145,7 +165,10 @@ const pinSide = document.getElementById("pinSide");
 
 const sliceWarningBox = document.getElementById("sliceWarningBox");
 const sliceSiteVal = document.getElementById("sliceSiteVal");
+const sliceSensVal = document.getElementById("sliceSensVal");
+const sliceBaselineVal = document.getElementById("sliceBaselineVal");
 const oodAlertBox = document.getElementById("oodAlertBox");
+let globalMetrics = {};
 
 const dwellTimerBadge = document.getElementById("dwellTimerBadge");
 const selectedDiagBadge = document.getElementById("selectedDiagBadge");
@@ -153,7 +176,7 @@ const btnSignOff = document.getElementById("btnSignOff");
 
 // Application Initialization
 async function initDashboard() {
-  loadCalibratedMetrics();
+  await loadCalibratedMetrics();
 
   try {
     let response = await fetch("/api/cases");
@@ -181,6 +204,7 @@ async function loadCalibratedMetrics() {
     const res = await fetch("/api/metrics");
     if (res.ok) {
       const m = await res.json();
+      globalMetrics = m || {};
       const valAcc = m.val_accuracy ?? m.val_acc;
       if (typeof valAcc === "number") {
         const accPct = (valAcc * 100).toFixed(1);
@@ -614,11 +638,52 @@ function updateAiToggleStyle(caseObj, isAiRevealed) {
 
 // SUBGROUP SENSITIVITY ALERT (ONLY VISIBLE ONCE AI FORECAST IS REVEALED)
 function updateSubgroupAlert(currentCase, isAiRevealed) {
-  const isSliceWarning = !!currentCase.ai_assessment?.slice_competence?.warning;
+  const sliceMeta = currentCase.ai_assessment?.slice_competence;
+  const isSliceWarning = !!sliceMeta?.warning;
   if (isSliceWarning && isAiRevealed) {
     sliceWarningBox.classList.remove("hidden");
-    if (sliceSiteVal) {
-      sliceSiteVal.textContent = currentCase.patient.anatomical_site || "Lower Extremity";
+    const site = currentCase.patient.anatomical_site || "Subgroup";
+    if (sliceSiteVal) sliceSiteVal.textContent = site;
+
+    const slices = globalMetrics?.sensitive_slices || {};
+    let sliceInfo = slices[site];
+    if (!sliceInfo) {
+      const matchEntry = Object.entries(slices).find(
+        ([k]) => k.toLowerCase() === site.toLowerCase()
+      );
+      if (matchEntry) sliceInfo = matchEntry[1];
+    }
+
+    if (sliceInfo && typeof sliceInfo.acc === "number") {
+      const sensPct = (sliceInfo.acc * 100).toFixed(1);
+      const baseAcc =
+        typeof globalMetrics?.val_accuracy === "number"
+          ? globalMetrics.val_accuracy
+          : sliceInfo.acc + (sliceInfo.drop || 0);
+      const dropPct = (Math.max(0, baseAcc - sliceInfo.acc) * 100).toFixed(1);
+      const basePct = (baseAcc * 100).toFixed(1);
+      if (sliceSensVal) {
+        sliceSensVal.innerHTML = `${sensPct}% <span class="slice-badge">-${dropPct}%</span>`;
+      }
+      if (sliceBaselineVal) {
+        sliceBaselineVal.textContent = `${basePct}%`;
+      }
+    } else {
+      const msg = sliceMeta?.message || "";
+      const m = msg.match(/is\s+([\d.]+)%\s+\(below baseline of\s+([\d.]+)%\)/i);
+      if (m) {
+        const sens = parseFloat(m[1]);
+        const base = parseFloat(m[2]);
+        const drop = Math.max(0, base - sens).toFixed(1);
+        if (sliceSensVal) sliceSensVal.innerHTML = `${sens.toFixed(1)}% <span class="slice-badge">-${drop}%</span>`;
+        if (sliceBaselineVal) sliceBaselineVal.textContent = `${base.toFixed(1)}%`;
+      } else {
+        if (sliceSensVal) sliceSensVal.textContent = "Reduced";
+        if (sliceBaselineVal) {
+          const baseAcc = globalMetrics?.val_accuracy;
+          sliceBaselineVal.textContent = typeof baseAcc === "number" ? `${(baseAcc * 100).toFixed(1)}%` : "--%";
+        }
+      }
     }
   } else {
     sliceWarningBox.classList.add("hidden");
@@ -949,11 +1014,13 @@ function renderTwinsData(caseObj) {
       return `<div style="text-align: center; color: var(--text-muted); padding: 20px 10px; font-family: var(--font-mono); font-size: 11px;">No reference cases found</div>`;
     }
     return twinsList.map((twin, idx) => {
+      const simText = typeof twin.similarity_pct === "number" ? twin.similarity_pct.toFixed(1) : Number(twin.similarity_pct || 0).toFixed(1);
+      const distText = typeof twin.distance === "number" ? twin.distance.toFixed(3) : "--";
       return `
-        <div class="twin-card-v2" title="Reference Twin #${idx + 1} (${twin.similarity_pct}% Similarity)">
+        <div class="twin-card-v2" title="Reference Twin #${idx + 1} (${simText}% Cosine Similarity, dist=${distText})">
           <div class="twin-card-top-row">
             <span class="twin-case-num">Case #${idx + 1}</span>
-            <span class="twin-sim-badge">${twin.similarity_pct}% Similarity</span>
+            <span class="twin-sim-badge">${simText}% Cos. Sim.</span>
           </div>
           <div class="twin-img-container">
             <img src="${twin.image}" alt="Reference Specimen" loading="lazy" />
@@ -974,41 +1041,30 @@ function renderTwinsData(caseObj) {
 function updateTwinsColumnHighlighting(selectedClass) {
   if (!leftPanelTwins || !rightPanelTwins) return;
 
-  const leftBadge = document.getElementById("leftTwinsSelectedBadge");
-  const rightBadge = document.getElementById("rightTwinsSelectedBadge");
-
   if (!selectedClass) {
     leftPanelTwins.classList.remove("column-selected", "column-dimmed");
     rightPanelTwins.classList.remove("column-selected", "column-dimmed");
-    if (leftBadge) leftBadge.classList.add("hidden");
-    if (rightBadge) rightBadge.classList.add("hidden");
     return;
   }
 
   if (selectedClass === currentLeftClass) {
     leftPanelTwins.classList.add("column-selected");
     leftPanelTwins.classList.remove("column-dimmed");
-    if (leftBadge) leftBadge.classList.remove("hidden");
 
     rightPanelTwins.classList.remove("column-selected");
     rightPanelTwins.classList.add("column-dimmed");
-    if (rightBadge) rightBadge.classList.add("hidden");
   } else if (selectedClass === currentRightClass) {
     rightPanelTwins.classList.add("column-selected");
     rightPanelTwins.classList.remove("column-dimmed");
-    if (rightBadge) rightBadge.classList.remove("hidden");
 
     leftPanelTwins.classList.remove("column-selected");
     leftPanelTwins.classList.add("column-dimmed");
-    if (leftBadge) leftBadge.classList.add("hidden");
   } else {
     // Other diagnosis chosen (e.g. 3 BCC)
     leftPanelTwins.classList.remove("column-selected");
     leftPanelTwins.classList.add("column-dimmed");
     rightPanelTwins.classList.remove("column-selected");
     rightPanelTwins.classList.add("column-dimmed");
-    if (leftBadge) leftBadge.classList.add("hidden");
-    if (rightBadge) rightBadge.classList.add("hidden");
   }
 }
 

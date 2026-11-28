@@ -8,62 +8,24 @@ COLESION-AI // Zero-Copy Data Explorer & Tactical HUD Webserver
 Zero disk duplication. Fast, lightweight, pure standard library + numpy/PIL/polars.
 """
 
-import io
 import json
 import logging
+import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-import numpy as np
 import polars as pl
-from matplotlib import cm
-from PIL import Image
+
+SRC_DIR = Path(__file__).resolve().parents[1] / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from colesion_ai.calibrate import ensure_calibrated_state, load_env
+from colesion_ai.ui_common import build_case_record, render_turbo_heatmap_rgba
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger("colesion.server")
-
-CLASSES = ["akiec", "bcc", "bkl", "df", "mel", "nv", "vasc"]
-CLASS_FULL_NAMES = {
-    "akiec": "Actinic Keratosis (akiec)",
-    "bcc": "Basal Cell Carcinoma (bcc)",
-    "bkl": "Benign Keratosis (bkl)",
-    "df": "Dermatofibroma (df)",
-    "mel": "Melanoma (mel)",
-    "nv": "Melanocytic Nevus (nv)",
-    "vasc": "Vascular Lesion (vasc)",
-}
-CLASS_INDICES = {c: i for i, c in enumerate(CLASSES)}
-
-
-def build_turbo_lut():
-    turbo_cmap = cm.turbo(np.linspace(0, 1, 256))[:, :3] * 255.0
-    grid = np.stack(
-        np.meshgrid(
-            np.linspace(0, 255, 32), np.linspace(0, 255, 32), np.linspace(0, 255, 32), indexing="ij"
-        ),
-        axis=-1,
-    )
-    flat_grid = grid.reshape(-1, 3)
-    dists = np.sum((flat_grid[:, None, :] - turbo_cmap[None, :, :]) ** 2, axis=-1)
-    v = np.argmin(dists, axis=-1) / 255.0
-    alpha = (np.clip((v - 0.12) / 0.88, 0, 1) ** 1.2 * 216).astype(np.uint8)
-    return alpha.reshape(32, 32, 32)
-
-
-TURBO_ALPHA_LUT = build_turbo_lut()
-
-
-def load_env(env_path: Path) -> dict:
-    config = {}
-    if env_path.exists():
-        with open(env_path, "r") as f:
-            for line in f:
-                line = line.strip()
-                if line and not line.startswith("#") and "=" in line:
-                    k, v = line.split("=", 1)
-                    config[k.strip()] = v.strip().strip('"').strip("'")
-    return config
 
 
 class ColesionExplorerHandler(SimpleHTTPRequestHandler):
@@ -140,15 +102,14 @@ class ColesionExplorerHandler(SimpleHTTPRequestHandler):
                 log.warning(f"Error reading {summary_file}: {e}")
 
         # 2. Merge with calibration metrics cache if present
-        metrics_file = self.server.state_dir / "metrics.json"
-        if metrics_file.exists():
+        if self.server.metrics_file.exists():
             try:
-                cal_data = json.loads(metrics_file.read_text())
+                cal_data = json.loads(self.server.metrics_file.read_text())
                 for k, v in cal_data.items():
                     if k not in metrics:
                         metrics[k] = v
             except Exception as e:  # noqa: BLE001
-                log.warning(f"Error reading {metrics_file}: {e}")
+                log.warning(f"Error reading {self.server.metrics_file}: {e}")
 
         # 3. Format accuracy string for HUD display
         if "val_accuracy" in metrics:
@@ -204,21 +165,10 @@ class ColesionExplorerHandler(SimpleHTTPRequestHandler):
             png_bytes = cached
         else:
             try:
-                rgb_im = Image.open(hm_file)
-                rgb_arr = np.array(rgb_im)
-
-                alpha = TURBO_ALPHA_LUT[
-                    rgb_arr[..., 0] >> 3, rgb_arr[..., 1] >> 3, rgb_arr[..., 2] >> 3
-                ]
-                rgba_arr = np.dstack([rgb_arr, alpha])
-
-                buf = io.BytesIO()
-                Image.fromarray(rgba_arr, "RGBA").save(buf, format="PNG", optimize=False)
-                png_bytes = buf.getvalue()
-
+                png_bytes = render_turbo_heatmap_rgba(hm_file)
                 if len(self.server.rgba_cache) < 300:
                     self.server.rgba_cache[img_id] = png_bytes
-            except Exception as e:  # noqa: BLE001
+            except (OSError, ValueError) as e:
                 self.send_error(500, f"Error processing heatmap: {e}")
                 return
 
@@ -254,21 +204,16 @@ class ExplorerServer(ThreadingHTTPServer):
             data_root = (ui_dir / data_root).resolve()
         self.data_build_dir = data_root
 
-        cal_parquet = self.state_dir / "calibrated_cases.parquet"
-        if not cal_parquet.exists():
-            log.info("Calibrated cases parquet not found. Running calibrate.py first...")
-            from calibrate import main as run_calibrate
-
-            run_calibrate()
+        cal_parquet, metrics_file = ensure_calibrated_state(self.ml_run_dir, self.data_build_dir)
+        self.metrics_file = metrics_file
 
         self.df = pl.read_parquet(cal_parquet)
-        log.info(f"Loaded {self.df.height} calibrated cases.")
+        log.info(f"Loaded {self.df.height} calibrated cases from {cal_parquet}.")
 
         items_path = self.data_build_dir / "tables" / "items.parquet"
         items_df = pl.read_parquet(items_path).select(["image_id", "image_path"])
         self.image_path_map = dict(zip(items_df["image_id"], items_df["image_path"]))
 
-        metrics_file = self.state_dir / "metrics.json"
         if metrics_file.exists():
             with open(metrics_file) as f:
                 self.metrics = json.load(f)
@@ -281,129 +226,12 @@ class ExplorerServer(ThreadingHTTPServer):
         super().__init__((host, port), ColesionExplorerHandler)
 
     def _build_cases_json(self):
-        records = []
-        t_val = self.metrics.get("temperature", 1.2937)
-        tau_val = self.metrics.get("tau_95", 0.2376)
-
-        for row in self.df.iter_rows(named=True):
-            img_id = row["image_id"]
-            split = row["split"]
-            gt_short = row["dx"]
-            pred_short = row["pred_class"]
-            margin = row["margin_delta"]
-            is_ood = row["is_ood"]
-            slice_warn = row["slice_warning"]
-
-            if is_ood:
-                sc_type = "ood"
-            elif gt_short != pred_short:
-                sc_type = "disagreement"
-            elif margin < 0.20:
-                sc_type = "rivalry"
-            else:
-                sc_type = "agreement"
-
-            cal_probs = {c: round(float(row[f"prob_{c}"]), 4) for c in CLASSES}
-
-            gt_full = CLASS_FULL_NAMES.get(gt_short, gt_short)
-            pred_full = CLASS_FULL_NAMES.get(pred_short, pred_short)
-
-            loc = row["localization"] or "Unspecified"
-            age = row["age"] if row["age"] is not None else "--"
-            sex = (row["sex"] or "Unspecified").capitalize()
-
-            # Precedents
-            precedents = None
-            if not is_ood:
-
-                def make_twin(t_id, t_dx, t_dist):
-                    dx_full = CLASS_FULL_NAMES.get(t_dx, t_dx)
-                    key_num = CLASS_INDICES.get(t_dx, -1) + 1
-                    sim_pct = round(float(max(75.0, min(99.4, (1.0 - t_dist * 1.8) * 100))), 1)
-                    return {
-                        "case_id": f"REF-{t_id}",
-                        "isic_id": t_id,
-                        "diagnosis": dx_full,
-                        "dx_short": t_dx,
-                        "key_number": key_num,
-                        "distance": float(t_dist),
-                        "similarity_pct": sim_pct,
-                        "confirmation": "Histopathology Biopsy Verified",
-                        "image": f"/api/image/{t_id}.jpg",
-                    }
-
-                pred_ids = row.get("pred_twin_ids") or []
-                pred_dxs = row.get("pred_twin_dxs") or []
-                pred_dists = row.get("pred_twin_dists") or []
-                pred_twins = [
-                    make_twin(i, d, dist) for i, d, dist in zip(pred_ids, pred_dxs, pred_dists)
-                ]
-
-                riv_ids = row.get("rival_twin_ids") or []
-                riv_dxs = row.get("rival_twin_dxs") or []
-                riv_dists = row.get("rival_twin_dists") or []
-                rival_twins = [
-                    make_twin(i, d, dist) for i, d, dist in zip(riv_ids, riv_dxs, riv_dists)
-                ]
-
-                near_ids = row.get("nearest_twin_ids") or []
-                near_dxs = row.get("nearest_twin_dxs") or []
-                near_dists = row.get("nearest_twin_dists") or []
-                nearest_twins = [
-                    make_twin(i, d, dist) for i, d, dist in zip(near_ids, near_dxs, near_dists)
-                ]
-
-                top_match = pred_twins[0] if pred_twins else None
-                rival_match = rival_twins[0] if rival_twins else None
-
-                precedents = {
-                    "top_match": top_match,
-                    "rival_match": rival_match,
-                    "contrastive": {"predicted_twins": pred_twins, "rival_twins": rival_twins},
-                    "nearest_latent": nearest_twins,
-                }
-
-            record = {
-                "id": f"CASE-{img_id}",
-                "image_id": img_id,
-                "split": split,
-                "scenario_type": sc_type,
-                "clinical_title": f"{split.upper()} Case // GT: {gt_full}",
-                "patient": {
-                    "name": f"Specimen {img_id}",
-                    "age": age,
-                    "sex": sex,
-                    "anatomical_site": loc,
-                    "stain": "Dermoscopy",
-                },
-                "image": f"/api/image/{img_id}.jpg",
-                "heatmap": f"/api/heatmap/{img_id}.png" if row["heatmap"] else None,
-                "ground_truth": {
-                    "label_idx": CLASS_INDICES.get(gt_short, -1),
-                    "short_name": gt_short,
-                    "full_name": gt_full,
-                    "dx_type": row["dx_type"],
-                },
-                "ai_assessment": {
-                    "predicted_class": {
-                        "label_idx": CLASS_INDICES.get(pred_short, -1),
-                        "short_name": pred_short,
-                        "full_name": pred_full,
-                    },
-                    "calibrated_probabilities": cal_probs,
-                    "margin_delta": margin,
-                    "temperature": round(t_val, 4),
-                    "ood": {
-                        "is_ood": is_ood,
-                        "knn_distance": row["knn_distance"],
-                        "tau_95_threshold": round(tau_val, 4),
-                    },
-                    "slice_competence": {"warning": slice_warn, "message": row["slice_message"]},
-                },
-                "precedents": precedents,
-            }
-            records.append(record)
-        return records
+        t_val = float(self.metrics.get("temperature", 1.0))
+        tau_val = float(self.metrics.get("tau_95", 0.0))
+        return [
+            build_case_record(row, t_val, tau_val, include_nearest_on_ood=False)
+            for row in self.df.iter_rows(named=True)
+        ]
 
     def get_cases_json(self, query):
         split_q = query.get("split", [None])[0]

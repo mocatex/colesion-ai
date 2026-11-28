@@ -18,7 +18,7 @@
   * **`holdout` / `pool` (Testset, 1'412 Bilder):** Das sind die eigentlichen Test- und Studienfälle, die im Dashboard diagnostiziert werden.
 
 ### 3. Zugang / Generierung der Saliency Heatmaps (Säule II)
-* **Was:** Gradientenbasierte Aktivierungskarten (Grad-CAM / Grad-CAM++), berechnet bezüglich der vorhergesagten Top-1-Klasse.
+* **Was:** Gradientenbasierte Aktivierungskarten (Grad-CAM), berechnet bezüglich der vorhergesagten Top-1-Klasse.
 * **Wie:** Moritz meinte bereits, dass es dafür in PyTorch fertige Libraries gibt (`pytorch-grad-cam`). Moritz legt dafür einen Hook auf die letzte Faltungsschicht (z. B. `model.layer4[-1]` bei ResNet).
 * **Output:** Bild-Dateien (Heatmap bzw. Overlay) für die relevanten Testfälle (`holdout`):
   * **Format:** PNG (Colormap z. B. Turbo oder Jet).
