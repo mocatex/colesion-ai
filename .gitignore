@@ -27,6 +27,8 @@ ui/.env
 ui-eval/state/
 ui-eval/.env
 ui-eval/results/*.json
+# anonymized study logs only
+!ui-eval/results/colesion_study_P[0-9]*.json
 
 # Logs & Agent Skills
 *.log
